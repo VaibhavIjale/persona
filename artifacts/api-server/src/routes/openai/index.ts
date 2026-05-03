@@ -173,7 +173,7 @@ Respond as ${avatar.name} would — with their personality, knowledge, emotions,
 
 router.post("/conversations/:id/voice", async (req, res) => {
   const { id } = SendOpenaiMessageParams.parse(req.params);
-  const { audio } = req.body as { audio?: string };
+  const { audio, emotion } = req.body as { audio?: string; emotion?: string };
 
   if (!audio) {
     res.status(400).json({ error: "audio field is required" });
@@ -215,6 +215,10 @@ router.post("/conversations/:id/voice", async (req, res) => {
       .where(eq(messages.conversationId, id))
       .orderBy(messages.createdAt);
 
+    const emotionNote = emotion && emotion !== "neutral"
+      ? `\n\nIMPORTANT: The user's camera shows they currently appear to be feeling "${emotion}". Be emotionally aware and respond with empathy appropriate to their mood. If they seem sad, be comforting. If excited, match their energy. Weave this naturally into your response without explicitly saying "I can see you look...".`
+      : "";
+
     const systemPrompt = avatar
       ? `You are ${avatar.name}. Here is information about you:
 
@@ -222,8 +226,8 @@ Biography: ${avatar.bio}
 Personality: ${avatar.personality}
 Interests: ${avatar.interests}
 
-Respond as ${avatar.name} would — with their personality, knowledge, emotions, and perspective. Be warm, authentic, and human. Keep responses conversational and relatively brief (2-4 sentences), as this is a spoken conversation. Never break character or mention that you are an AI.`
-      : "You are a friendly AI. Keep responses concise and conversational since this is a spoken chat.";
+Respond as ${avatar.name} would — with their personality, knowledge, emotions, and perspective. Be warm, authentic, and human. Keep responses conversational and relatively brief (2-4 sentences), as this is a spoken conversation. Never break character or mention that you are an AI.${emotionNote}`
+      : `You are a friendly AI. Keep responses concise and conversational since this is a spoken chat.${emotionNote}`;
 
     const chatMessages = [
       { role: "system" as const, content: systemPrompt },

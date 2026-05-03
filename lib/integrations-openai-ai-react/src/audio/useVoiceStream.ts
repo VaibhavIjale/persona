@@ -249,7 +249,7 @@ export function useVoiceStream({ workletPath, ...callbacks }: StreamCallbacks) {
   }, []);
 
   const streamVoiceResponse = useCallback(
-    async (url: string, audioBlob: Blob): Promise<void> => {
+    async (url: string, audioBlob: Blob, extraBody?: Record<string, unknown>): Promise<void> => {
       activeRequestRef.current?.abort();
 
       const abortController = new AbortController();
@@ -303,7 +303,7 @@ export function useVoiceStream({ workletPath, ...callbacks }: StreamCallbacks) {
             "Content-Type": "application/json",
             Accept: "text/event-stream",
           },
-          body: JSON.stringify({ audio: base64Audio }),
+          body: JSON.stringify({ audio: base64Audio, ...extraBody }),
           signal: abortController.signal,
         });
         throwIfNotCurrent();

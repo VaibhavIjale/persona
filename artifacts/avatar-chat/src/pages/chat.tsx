@@ -12,9 +12,20 @@ import {
 } from "@workspace/api-client-react";
 import { useVoiceRecorder } from "@workspace/integrations-openai-ai-react";
 import { useVoiceStream } from "@workspace/integrations-openai-ai-react";
-import { Avatar3D } from "@/components/Avatar3D";
+import { CartoonAvatar, type EmotionState } from "@/components/CartoonAvatar";
+import { WebcamCapture } from "@/components/WebcamCapture";
 
 type ConversationState = "idle" | "listening" | "thinking" | "speaking";
+
+const EMOTION_TO_AVATAR: Record<string, EmotionState> = {
+  happy: "happy",
+  excited: "excited",
+  surprised: "surprised",
+  sad: "empathetic",
+  concerned: "empathetic",
+  thinking: "thinking",
+  neutral: "neutral",
+};
 
 export default function AvatarChat() {
   const { id } = useParams<{ id: string }>();
@@ -32,6 +43,8 @@ export default function AvatarChat() {
   const [avatarTranscript, setAvatarTranscript] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState("Hold to speak");
   const [error, setError] = useState<string | null>(null);
+  const [detectedEmotion, setDetectedEmotion] = useState<string>("neutral");
+  const [avatarEmotion, setAvatarEmotion] = useState<EmotionState>("neutral");
   const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isHolding = useRef(false);
 
@@ -61,15 +74,18 @@ export default function AvatarChat() {
       setUserTranscript(text);
       setConvState("thinking");
       setStatusMsg("Thinking...");
+      setAvatarEmotion("thinking");
     },
     onTranscript: (_chunk, full) => {
       setAvatarTranscript(full);
       setConvState("speaking");
       setStatusMsg("Speaking...");
+      setAvatarEmotion("neutral");
     },
     onComplete: async () => {
       setConvState("idle");
       setStatusMsg("Hold to speak");
+      setAvatarEmotion("neutral");
       setTimeout(() => {
         setUserTranscript(null);
         setAvatarTranscript(null);
@@ -84,6 +100,7 @@ export default function AvatarChat() {
       setError(err.message);
       setConvState("idle");
       setStatusMsg("Hold to speak");
+      setAvatarEmotion("neutral");
     },
   });
 
@@ -105,6 +122,15 @@ export default function AvatarChat() {
     }
   }, [playbackState, convState]);
 
+  /* update avatar expression when user emotion is detected */
+  const handleEmotionDetected = useCallback((emotion: string) => {
+    setDetectedEmotion(emotion);
+    if (convState === "idle") {
+      const mapped = EMOTION_TO_AVATAR[emotion] ?? "neutral";
+      setAvatarEmotion(mapped);
+    }
+  }, [convState]);
+
   const startTalking = useCallback(async () => {
     if (convState !== "idle" || !activeConversationId) return;
     setError(null);
@@ -114,6 +140,7 @@ export default function AvatarChat() {
       await startRecording();
       setConvState("listening");
       setStatusMsg("Listening...");
+      setAvatarEmotion("neutral");
     } catch {
       setError("Could not access microphone");
       setConvState("idle");
@@ -127,12 +154,16 @@ export default function AvatarChat() {
     try {
       const blob = await stopRecording();
       if (!activeConversationId) return;
-      await streamVoiceResponse(`/api/openai/conversations/${activeConversationId}/voice`, blob);
+      await streamVoiceResponse(
+        `/api/openai/conversations/${activeConversationId}/voice`,
+        blob,
+        { emotion: detectedEmotion }
+      );
     } catch {
       setConvState("idle");
       setStatusMsg("Hold to speak");
     }
-  }, [convState, activeConversationId, stopRecording, streamVoiceResponse]);
+  }, [convState, activeConversationId, stopRecording, streamVoiceResponse, detectedEmotion]);
 
   const handlePointerDown = useCallback(() => {
     if (isHolding.current) return;
@@ -149,6 +180,7 @@ export default function AvatarChat() {
   const isSpeaking = convState === "speaking";
   const isListening = convState === "listening";
   const isThinking = convState === "thinking";
+  const conversationActive = convState !== "idle";
 
   if (avatarLoading) {
     return (
@@ -169,6 +201,7 @@ export default function AvatarChat() {
 
   return (
     <div className="h-screen flex flex-col overflow-hidden bg-background">
+      {/* top nav */}
       <div className="absolute top-0 left-0 right-0 z-10 flex items-center gap-3 px-6 py-4">
         <Link href="/">
           <button className="flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors text-sm">
@@ -192,11 +225,35 @@ export default function AvatarChat() {
           </div>
           <span className="text-sm font-display font-semibold text-foreground">{avatar.name}</span>
         </div>
+
+        {/* detected emotion badge */}
+        <AnimatePresence>
+          {detectedEmotion !== "neutral" && (
+            <motion.div
+              initial={{ opacity: 0, x: -6 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -6 }}
+              className="ml-auto flex items-center gap-1.5 bg-card/60 border border-white/10 rounded-full px-3 py-1"
+            >
+              <div className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
+              <span className="text-[10px] text-muted-foreground capitalize tracking-wide">
+                feeling {detectedEmotion}
+              </span>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
+      {/* cartoon avatar */}
       <div className="flex-1 relative">
-        <Avatar3D imageBase64={avatar.imageBase64} isSpeaking={isSpeaking} isListening={isListening} />
+        <CartoonAvatar
+          imageBase64={avatar.imageBase64}
+          isSpeaking={isSpeaking}
+          isListening={isListening}
+          emotion={avatarEmotion}
+        />
 
+        {/* speech bubbles */}
         <AnimatePresence>
           {(userTranscript || avatarTranscript) && (
             <motion.div
@@ -216,7 +273,9 @@ export default function AvatarChat() {
                 <div className="flex justify-start">
                   <div className="bg-card/80 backdrop-blur border border-white/10 rounded-2xl rounded-bl-sm px-4 py-2 text-sm text-foreground max-w-xs">
                     {avatarTranscript}
-                    {isSpeaking && <span className="inline-block w-0.5 h-3 bg-primary ml-1 animate-pulse align-middle" />}
+                    {isSpeaking && (
+                      <span className="inline-block w-0.5 h-3 bg-primary ml-1 animate-pulse align-middle" />
+                    )}
                   </div>
                 </div>
               )}
@@ -225,6 +284,13 @@ export default function AvatarChat() {
         </AnimatePresence>
       </div>
 
+      {/* webcam PIP */}
+      <WebcamCapture
+        onEmotionDetected={handleEmotionDetected}
+        active={conversationActive || true}
+      />
+
+      {/* bottom controls */}
       <div className="absolute bottom-0 left-0 right-0 flex flex-col items-center gap-3 pb-10 z-10">
         {error && (
           <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-destructive text-xs">
