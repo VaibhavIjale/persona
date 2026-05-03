@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { db, conversations, messages, avatars } from "@workspace/db";
 import { eq } from "drizzle-orm";
-import { openai } from "@workspace/integrations-openai-ai-server";
+import { openai, ensureCompatibleFormat, speechToText, textToSpeechStream } from "@workspace/integrations-openai-ai-server";
 import {
   CreateOpenaiConversationBody,
   SendOpenaiMessageBody,
@@ -167,6 +167,93 @@ Respond as ${avatar.name} would — with their personality, knowledge, emotions,
   } catch (err) {
     req.log.error({ err }, "Error streaming OpenAI response");
     res.write(`data: ${JSON.stringify({ error: "Failed to get response" })}\n\n`);
+    res.end();
+  }
+});
+
+router.post("/conversations/:id/voice", async (req, res) => {
+  const { id } = SendOpenaiMessageParams.parse(req.params);
+  const { audio } = req.body as { audio?: string };
+
+  if (!audio) {
+    res.status(400).json({ error: "audio field is required" });
+    return;
+  }
+
+  const [conversation] = await db
+    .select()
+    .from(conversations)
+    .where(eq(conversations.id, id));
+  if (!conversation) {
+    res.status(404).json({ error: "Conversation not found" });
+    return;
+  }
+
+  let avatar = null;
+  if (conversation.avatarId) {
+    const [a] = await db.select().from(avatars).where(eq(avatars.id, conversation.avatarId));
+    avatar = a ?? null;
+  }
+
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Connection", "keep-alive");
+
+  try {
+    const rawBuffer = Buffer.from(audio, "base64");
+    const { buffer, format } = await ensureCompatibleFormat(rawBuffer);
+
+    const userText = await speechToText(buffer, format);
+
+    res.write(`data: ${JSON.stringify({ type: "user_transcript", data: userText })}\n\n`);
+
+    await db.insert(messages).values({ conversationId: id, role: "user", content: userText });
+
+    const history = await db
+      .select()
+      .from(messages)
+      .where(eq(messages.conversationId, id))
+      .orderBy(messages.createdAt);
+
+    const systemPrompt = avatar
+      ? `You are ${avatar.name}. Here is information about you:
+
+Biography: ${avatar.bio}
+Personality: ${avatar.personality}
+Interests: ${avatar.interests}
+
+Respond as ${avatar.name} would — with their personality, knowledge, emotions, and perspective. Be warm, authentic, and human. Keep responses conversational and relatively brief (2-4 sentences), as this is a spoken conversation. Never break character or mention that you are an AI.`
+      : "You are a friendly AI. Keep responses concise and conversational since this is a spoken chat.";
+
+    const chatMessages = [
+      { role: "system" as const, content: systemPrompt },
+      ...history.map((m) => ({ role: m.role as "user" | "assistant", content: m.content })),
+    ];
+
+    const textResponse = await openai.chat.completions.create({
+      model: "gpt-5.4",
+      max_completion_tokens: 512,
+      messages: chatMessages,
+    });
+
+    const replyText = textResponse.choices[0]?.message?.content ?? "";
+
+    await db.insert(messages).values({ conversationId: id, role: "assistant", content: replyText });
+
+    res.write(`data: ${JSON.stringify({ type: "transcript", data: replyText })}\n\n`);
+
+    const voice = avatar ? "nova" : "alloy";
+    const audioStream = await textToSpeechStream(replyText, voice);
+
+    for await (const chunk of audioStream) {
+      res.write(`data: ${JSON.stringify({ type: "audio", data: chunk })}\n\n`);
+    }
+
+    res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+    res.end();
+  } catch (err) {
+    req.log.error({ err }, "Error in voice endpoint");
+    res.write(`data: ${JSON.stringify({ type: "error", error: "Voice processing failed" })}\n\n`);
     res.end();
   }
 });
