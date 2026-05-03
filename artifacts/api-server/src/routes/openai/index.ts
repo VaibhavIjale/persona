@@ -171,6 +171,57 @@ Respond as ${avatar.name} would — with their personality, knowledge, emotions,
   }
 });
 
+router.post("/conversations/:id/greet", async (req, res) => {
+  const { id } = SendOpenaiMessageParams.parse(req.params);
+
+  const [conversation] = await db.select().from(conversations).where(eq(conversations.id, id));
+  if (!conversation) { res.status(404).json({ error: "Conversation not found" }); return; }
+
+  let avatar = null;
+  if (conversation.avatarId) {
+    const [a] = await db.select().from(avatars).where(eq(avatars.id, conversation.avatarId));
+    avatar = a ?? null;
+  }
+
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Connection", "keep-alive");
+
+  try {
+    const systemPrompt = avatar
+      ? `You are ${avatar.name}. Biography: ${avatar.bio}. Personality: ${avatar.personality}. Interests: ${avatar.interests}.`
+      : "You are a friendly AI assistant.";
+
+    const greetResponse = await openai.chat.completions.create({
+      model: "gpt-5.4",
+      max_completion_tokens: 60,
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: "Say a warm, natural opening greeting to start our conversation. 1 sentence only, speak as yourself." },
+      ],
+    });
+
+    const greetText = greetResponse.choices[0]?.message?.content ?? "Hey, so glad you're here! What's on your mind?";
+
+    await db.insert(messages).values({ conversationId: id, role: "assistant", content: greetText });
+
+    res.write(`data: ${JSON.stringify({ type: "transcript", data: greetText })}\n\n`);
+
+    const voice = avatar ? "nova" : "alloy";
+    const audioStream = await textToSpeechStream(greetText, voice);
+    for await (const chunk of audioStream) {
+      res.write(`data: ${JSON.stringify({ type: "audio", data: chunk })}\n\n`);
+    }
+
+    res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+    res.end();
+  } catch (err) {
+    req.log.error({ err }, "Greet error");
+    res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+    res.end();
+  }
+});
+
 router.post("/conversations/:id/voice", async (req, res) => {
   const { id } = SendOpenaiMessageParams.parse(req.params);
   const { audio, emotion } = req.body as { audio?: string; emotion?: string };
