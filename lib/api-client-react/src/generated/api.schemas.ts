@@ -8,3 +8,69 @@
 export interface HealthStatus {
   status: string;
 }
+
+export interface Avatar {
+  id: number;
+  name: string;
+  bio: string;
+  personality: string;
+  interests: string;
+  imageBase64?: string | null;
+  createdAt: string;
+}
+
+export interface CreateAvatarBody {
+  name: string;
+  bio: string;
+  personality: string;
+  interests: string;
+  imageBase64?: string | null;
+}
+
+export interface UpdateAvatarBody {
+  name?: string;
+  bio?: string;
+  personality?: string;
+  interests?: string;
+  imageBase64?: string | null;
+}
+
+export interface OpenaiConversation {
+  id: number;
+  title: string;
+  avatarId?: number | null;
+  createdAt: string;
+}
+
+export interface OpenaiMessage {
+  id: number;
+  conversationId: number;
+  role: string;
+  content: string;
+  createdAt: string;
+}
+
+export interface CreateOpenaiConversationBody {
+  title: string;
+  avatarId?: number | null;
+}
+
+export interface SendOpenaiMessageBody {
+  content: string;
+}
+
+export interface OpenaiConversationWithMessages {
+  id: number;
+  title: string;
+  avatarId?: number | null;
+  createdAt: string;
+  messages: OpenaiMessage[];
+}
+
+export interface OpenaiError {
+  error: string;
+}
+
+export type ListOpenaiConversationsParams = {
+  avatarId?: number;
+};

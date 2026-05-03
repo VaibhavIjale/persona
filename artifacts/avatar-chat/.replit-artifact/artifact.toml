@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "3D Avatar Chat"
+version = "1.0.0"
+id = "artifacts/avatar-chat"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 21943
+
+[services.development]
+run = "pnpm --filter @workspace/avatar-chat run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/avatar-chat", "run", "build" ]
+publicDir = "artifacts/avatar-chat/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "21943"
+BASE_PATH = "/"

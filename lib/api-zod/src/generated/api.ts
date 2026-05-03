@@ -14,3 +14,161 @@ import * as zod from "zod";
 export const HealthCheckResponse = zod.object({
   status: zod.string(),
 });
+
+/**
+ * @summary List all avatars
+ */
+export const ListAvatarsResponseItem = zod.object({
+  id: zod.number(),
+  name: zod.string(),
+  bio: zod.string(),
+  personality: zod.string(),
+  interests: zod.string(),
+  imageBase64: zod.string().nullish(),
+  createdAt: zod.coerce.date(),
+});
+export const ListAvatarsResponse = zod.array(ListAvatarsResponseItem);
+
+/**
+ * @summary Create a new avatar persona
+ */
+export const CreateAvatarBody = zod.object({
+  name: zod.string(),
+  bio: zod.string(),
+  personality: zod.string(),
+  interests: zod.string(),
+  imageBase64: zod.string().nullish(),
+});
+
+/**
+ * @summary Get an avatar by ID
+ */
+export const GetAvatarParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const GetAvatarResponse = zod.object({
+  id: zod.number(),
+  name: zod.string(),
+  bio: zod.string(),
+  personality: zod.string(),
+  interests: zod.string(),
+  imageBase64: zod.string().nullish(),
+  createdAt: zod.coerce.date(),
+});
+
+/**
+ * @summary Update an avatar
+ */
+export const UpdateAvatarParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const UpdateAvatarBody = zod.object({
+  name: zod.string().optional(),
+  bio: zod.string().optional(),
+  personality: zod.string().optional(),
+  interests: zod.string().optional(),
+  imageBase64: zod.string().nullish(),
+});
+
+export const UpdateAvatarResponse = zod.object({
+  id: zod.number(),
+  name: zod.string(),
+  bio: zod.string(),
+  personality: zod.string(),
+  interests: zod.string(),
+  imageBase64: zod.string().nullish(),
+  createdAt: zod.coerce.date(),
+});
+
+/**
+ * @summary Delete an avatar
+ */
+export const DeleteAvatarParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+/**
+ * @summary List all conversations
+ */
+export const ListOpenaiConversationsQueryParams = zod.object({
+  avatarId: zod.coerce.number().optional(),
+});
+
+export const ListOpenaiConversationsResponseItem = zod.object({
+  id: zod.number(),
+  title: zod.string(),
+  avatarId: zod.number().nullish(),
+  createdAt: zod.coerce.date(),
+});
+export const ListOpenaiConversationsResponse = zod.array(
+  ListOpenaiConversationsResponseItem,
+);
+
+/**
+ * @summary Create a new conversation
+ */
+export const CreateOpenaiConversationBody = zod.object({
+  title: zod.string(),
+  avatarId: zod.number().nullish(),
+});
+
+/**
+ * @summary Get conversation with messages
+ */
+export const GetOpenaiConversationParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const GetOpenaiConversationResponse = zod.object({
+  id: zod.number(),
+  title: zod.string(),
+  avatarId: zod.number().nullish(),
+  createdAt: zod.coerce.date(),
+  messages: zod.array(
+    zod.object({
+      id: zod.number(),
+      conversationId: zod.number(),
+      role: zod.string(),
+      content: zod.string(),
+      createdAt: zod.coerce.date(),
+    }),
+  ),
+});
+
+/**
+ * @summary Delete a conversation
+ */
+export const DeleteOpenaiConversationParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+/**
+ * @summary List messages in a conversation
+ */
+export const ListOpenaiMessagesParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const ListOpenaiMessagesResponseItem = zod.object({
+  id: zod.number(),
+  conversationId: zod.number(),
+  role: zod.string(),
+  content: zod.string(),
+  createdAt: zod.coerce.date(),
+});
+export const ListOpenaiMessagesResponse = zod.array(
+  ListOpenaiMessagesResponseItem,
+);
+
+/**
+ * @summary Send a text message and receive a streaming text response
+ */
+export const SendOpenaiMessageParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const SendOpenaiMessageBody = zod.object({
+  content: zod.string(),
+});
