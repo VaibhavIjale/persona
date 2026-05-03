@@ -375,7 +375,7 @@ export default function AvatarChat() {
   const { volume } = useVAD({
     enabled: vadEnabled,
     threshold: 0.013,
-    silenceTimeout: 1600,
+    silenceTimeout: 750,
     onSpeechStart: handleSpeechStart,
     onSpeechEnd: handleSpeechEnd,
   });

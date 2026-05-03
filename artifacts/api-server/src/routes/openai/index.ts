@@ -195,7 +195,7 @@ router.post("/conversations/:id/react-emotion", async (req, res) => {
       : "You are a warm, caring AI friend.";
 
     const reactResponse = await openai.chat.completions.create({
-      model: "gpt-5.4",
+      model: "gpt-4o-mini",
       max_completion_tokens: 60,
       messages: [
         { role: "system", content: systemPrompt },
@@ -246,7 +246,7 @@ router.post("/conversations/:id/greet", async (req, res) => {
       : "You are a friendly AI assistant.";
 
     const greetResponse = await openai.chat.completions.create({
-      model: "gpt-5.4",
+      model: "gpt-4o-mini",
       max_completion_tokens: 60,
       messages: [
         { role: "system", content: systemPrompt },
@@ -313,49 +313,65 @@ router.post("/conversations/:id/voice", async (req, res) => {
 
     await db.insert(messages).values({ conversationId: id, role: "user", content: userText });
 
-    const history = await db
-      .select()
-      .from(messages)
-      .where(eq(messages.conversationId, id))
-      .orderBy(messages.createdAt);
+    const [history] = await Promise.all([
+      db.select().from(messages).where(eq(messages.conversationId, id)).orderBy(messages.createdAt),
+    ]);
 
     const emotionNote = emotion && emotion !== "neutral"
-      ? `\n\nIMPORTANT: The user's camera shows they currently appear to be feeling "${emotion}". Be emotionally aware and respond with empathy appropriate to their mood. If they seem sad, be comforting. If excited, match their energy. Weave this naturally into your response without explicitly saying "I can see you look...".`
+      ? ` The user currently appears to be feeling "${emotion}" — be emotionally aware and respond naturally with empathy.`
       : "";
 
     const systemPrompt = avatar
-      ? `You are ${avatar.name}. Here is information about you:
-
-Biography: ${avatar.bio}
-Personality: ${avatar.personality}
-Interests: ${avatar.interests}
-
-Respond as ${avatar.name} would — with their personality, knowledge, emotions, and perspective. Be warm, authentic, and human. Keep responses conversational and relatively brief (2-4 sentences), as this is a spoken conversation. Never break character or mention that you are an AI.${emotionNote}`
-      : `You are a friendly AI. Keep responses concise and conversational since this is a spoken chat.${emotionNote}`;
+      ? `You are ${avatar.name}. Biography: ${avatar.bio}. Personality: ${avatar.personality}. Interests: ${avatar.interests}. Respond as ${avatar.name} in 1-2 sentences max — warm, in-character, conversational. Never mention you are an AI.${emotionNote}`
+      : `You are a friendly AI. Reply in 1-2 sentences, conversational and concise.${emotionNote}`;
 
     const chatMessages = [
       { role: "system" as const, content: systemPrompt },
       ...history.map((m) => ({ role: m.role as "user" | "assistant", content: m.content })),
     ];
 
-    const textResponse = await openai.chat.completions.create({
-      model: "gpt-5.4",
-      max_completion_tokens: 512,
+    const voice = avatar ? "nova" : "alloy";
+
+    /* ── sentence-streaming: LLM → TTS pipeline ── */
+    const llmStream = await openai.chat.completions.create({
+      model: "gpt-4o-mini",
+      max_completion_tokens: 120,
       messages: chatMessages,
+      stream: true,
     });
 
-    const replyText = textResponse.choices[0]?.message?.content ?? "";
+    let sentenceBuf = "";
+    let fullReply = "";
+    let transcriptSent = false;
 
-    await db.insert(messages).values({ conversationId: id, role: "assistant", content: replyText });
+    const flushSentence = async (text: string) => {
+      const trimmed = text.trim();
+      if (!trimmed) return;
+      fullReply += trimmed + " ";
+      if (!transcriptSent) {
+        res.write(`data: ${JSON.stringify({ type: "transcript", data: trimmed })}\n\n`);
+        transcriptSent = true;
+      }
+      const audioStream = await textToSpeechStream(trimmed, voice);
+      for await (const chunk of audioStream) {
+        res.write(`data: ${JSON.stringify({ type: "audio", data: chunk })}\n\n`);
+      }
+    };
 
-    res.write(`data: ${JSON.stringify({ type: "transcript", data: replyText })}\n\n`);
-
-    const voice = avatar ? "nova" : "alloy";
-    const audioStream = await textToSpeechStream(replyText, voice);
-
-    for await (const chunk of audioStream) {
-      res.write(`data: ${JSON.stringify({ type: "audio", data: chunk })}\n\n`);
+    for await (const chunk of llmStream) {
+      const delta = chunk.choices[0]?.delta?.content ?? "";
+      sentenceBuf += delta;
+      const match = sentenceBuf.match(/^(.*?[.!?])(\s+|$)/s);
+      if (match) {
+        const sentence = match[1];
+        sentenceBuf = sentenceBuf.slice(match[0].length);
+        await flushSentence(sentence);
+      }
     }
+    if (sentenceBuf.trim()) await flushSentence(sentenceBuf);
+
+    const saved = fullReply.trim();
+    if (saved) await db.insert(messages).values({ conversationId: id, role: "assistant", content: saved });
 
     res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
     res.end();
