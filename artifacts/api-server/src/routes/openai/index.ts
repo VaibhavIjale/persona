@@ -171,6 +171,59 @@ Respond as ${avatar.name} would — with their personality, knowledge, emotions,
   }
 });
 
+router.post("/conversations/:id/react-emotion", async (req, res) => {
+  const { id } = SendOpenaiMessageParams.parse(req.params);
+  const { emotion } = req.body as { emotion?: string };
+  if (!emotion) { res.status(400).json({ error: "emotion required" }); return; }
+
+  const [conversation] = await db.select().from(conversations).where(eq(conversations.id, id));
+  if (!conversation) { res.status(404).json({ error: "Not found" }); return; }
+
+  let avatar = null;
+  if (conversation.avatarId) {
+    const [a] = await db.select().from(avatars).where(eq(avatars.id, conversation.avatarId));
+    avatar = a ?? null;
+  }
+
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Connection", "keep-alive");
+
+  try {
+    const systemPrompt = avatar
+      ? `You are ${avatar.name}. Biography: ${avatar.bio}. Personality: ${avatar.personality}. Interests: ${avatar.interests}.`
+      : "You are a warm, caring AI friend.";
+
+    const reactResponse = await openai.chat.completions.create({
+      model: "gpt-5.4",
+      max_completion_tokens: 60,
+      messages: [
+        { role: "system", content: systemPrompt },
+        {
+          role: "user",
+          content: `I notice the person you're talking with looks like they're feeling "${emotion}" right now. Without explicitly saying you can see them, gently acknowledge their mood and respond warmly as ${avatar?.name ?? "yourself"}. 1-2 sentences, stay in character, make it natural.`,
+        },
+      ],
+    });
+
+    const text = reactResponse.choices[0]?.message?.content ?? "";
+    await db.insert(messages).values({ conversationId: id, role: "assistant", content: text });
+    res.write(`data: ${JSON.stringify({ type: "transcript", data: text })}\n\n`);
+
+    const voice = avatar ? "nova" : "alloy";
+    const audioStream = await textToSpeechStream(text, voice);
+    for await (const chunk of audioStream) {
+      res.write(`data: ${JSON.stringify({ type: "audio", data: chunk })}\n\n`);
+    }
+    res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+    res.end();
+  } catch (err) {
+    req.log.error({ err }, "react-emotion error");
+    res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+    res.end();
+  }
+});
+
 router.post("/conversations/:id/greet", async (req, res) => {
   const { id } = SendOpenaiMessageParams.parse(req.params);
 
